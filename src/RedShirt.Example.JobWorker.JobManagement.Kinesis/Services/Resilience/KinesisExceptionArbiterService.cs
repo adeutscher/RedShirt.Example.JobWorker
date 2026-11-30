@@ -20,6 +20,7 @@ using KinesisProvisionedThroughputExceededException =
     Amazon.Kinesis.Model.ProvisionedThroughputExceededException;
 using KinesisResourceInUseException = Amazon.Kinesis.Model.ResourceInUseException;
 using KinesisResourceNotFoundException = Amazon.Kinesis.Model.ResourceNotFoundException;
+using ThrottlingException = Amazon.DynamoDBv2.Model.ThrottlingException;
 
 namespace RedShirt.Example.JobWorker.JobManagement.Kinesis.Services.Resilience;
 
@@ -105,6 +106,7 @@ internal class KinesisExceptionArbiterService(IAwsExceptionArbiterService awsExc
             KinesisProvisionedThroughputExceededException => Fresh(true, true, true),
             KinesisLimitExceededException => Fresh(true, true, true),
             KinesisInternalFailureException => Fresh(true, true, true),
+            Amazon.Kinesis.Model.ThrottlingException =>  Fresh(true, true, true),
             KMSThrottlingException => Fresh(true, true, true),
             KMSDisabledException => Fresh(true, true, true),
 
