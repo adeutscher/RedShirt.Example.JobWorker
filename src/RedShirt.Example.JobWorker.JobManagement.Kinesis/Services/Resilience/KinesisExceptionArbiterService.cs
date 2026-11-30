@@ -20,6 +20,7 @@ using KinesisProvisionedThroughputExceededException =
     Amazon.Kinesis.Model.ProvisionedThroughputExceededException;
 using KinesisResourceInUseException = Amazon.Kinesis.Model.ResourceInUseException;
 using KinesisResourceNotFoundException = Amazon.Kinesis.Model.ResourceNotFoundException;
+using ThrottlingException = Amazon.DynamoDBv2.Model.ThrottlingException;
 
 namespace RedShirt.Example.JobWorker.JobManagement.Kinesis.Services.Resilience;
 
