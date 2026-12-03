@@ -12,10 +12,14 @@
         <File Path="docs\bar-connector.md"/>
         <File Path="docs\health-probes.md"/>
         <File Path="docs\idempotency.md"/>
+        <File Path="docs\job-source-notes-azure-queue-storage.md"/>
         <File Path="docs\job-source-notes-kafka.md"/>
         <File Path="docs\job-source-notes-kinesis.md"/>
+        <File Path="docs\job-source-notes-rabbitmq.md"/>
+        <File Path="docs\job-source-notes-redis-streams.md"/>
         <File Path="docs\message-sourcing-polling.md"/>
         <File Path="docs\message-sourcing-subscriptions.md"/>
+        <File Path="docs\nuget-packaging.md"/>
         <File Path="docs\secret-managers.md"/>
     </Folder>
     <Folder Name="/Solution Items/scripts/"/>
