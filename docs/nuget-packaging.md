@@ -10,7 +10,7 @@ across instances.
 
 This template's main reasoning for not using separate NuGet packages is convenience, transparency, and development
 convenience with one repo. That thinking doesn't necessarily hold up in an applied project that might not need to be
-transparent with the public and might involve keeping multiple repos up to standard
+transparent with the public and might involve keeping multiple repos up to standard.
 
 ### Pros and Cons
 
