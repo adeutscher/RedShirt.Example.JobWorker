@@ -14,8 +14,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.3" />
-        <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="4.1.0.3" />
+        <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.4" />
+        <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="4.1.0.4" />
         <PackageReference Include="AWSSDK.Kinesis" Version="4.1.1" />
     </ItemGroup>
 
