@@ -3,14 +3,14 @@ using RedShirt.Example.JobWorker.Connectors.Bar.Core.Models;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Exceptions;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Models.Requests;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Models.Responses;
-using System.Globalization;
+using RedShirt.Example.JobWorker.Connectors.Common.Http.Extensions;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 
 namespace RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Clients;
 
-internal interface IBarApiClient
+internal interface IBarApiClient : IDisposable
 {
     Task<CreateBarConnectorResponse> CreateBarAsync(CreateBarConnectorRequest request,
         CancellationToken cancellationToken = default);
@@ -21,8 +21,10 @@ internal interface IBarApiClient
 /// <summary>
 ///     HTTP transport for the Bar dependency. Failures surface as raw framework exceptions
 ///     (<see cref="HttpRequestException" />, <see cref="JsonException" />, timeouts, etc.),
-///     except get-by-id HTTP 404 which surfaces as <see cref="BarRecordNotFoundException" />
-///     and HTTP 429 which surfaces as <see cref="BarRateLimitedException" />.
+///     except get-by-id HTTP 404 which surfaces as <see cref="BarRecordNotFoundException" />,
+///     HTTP 429 which surfaces as <see cref="BarRateLimitedException" />, and HTTP 503 with a <c>Retry-After</c>
+///     header which surfaces as <see cref="BarTemporarilyUnavailableException" />. Both carry the dependency's retry
+///     hint so <see cref="Services.BarConnector" /> can wait it out.
 /// </summary>
 internal sealed class BarApiClient(HttpClient httpClient, string baseUrl) : IBarApiClient
 {
@@ -33,9 +35,18 @@ internal sealed class BarApiClient(HttpClient httpClient, string baseUrl) : IBar
             return;
         }
 
+        var retryAfter = response.GetRetryAfter(DateTimeOffset.UtcNow);
+
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
-            throw new BarRateLimitedException(ParseRetryAfter(response));
+            throw new BarRateLimitedException(retryAfter);
+        }
+
+        // A 503 without a hint is treated like any other transient failure, so it uses up the retry budget
+        // instead of waiting indefinitely on an outage with no stated end.
+        if (response.StatusCode == HttpStatusCode.ServiceUnavailable && retryAfter is not null)
+        {
+            throw new BarTemporarilyUnavailableException(retryAfter);
         }
 
         throw new HttpRequestException(
@@ -44,32 +55,13 @@ internal sealed class BarApiClient(HttpClient httpClient, string baseUrl) : IBar
             response.StatusCode);
     }
 
-    private static TimeSpan? ParseRetryAfter(HttpResponseMessage response)
+    /// <summary>
+    ///     Disposes the underlying <see cref="HttpClient" />. For a pooled client from <see cref="IHttpClientFactory" />
+    ///     this leaves the shared handler open. For a client-per-request client it closes the connection.
+    /// </summary>
+    public void Dispose()
     {
-        if (!response.Headers.TryGetValues("Retry-After", out var values))
-        {
-            return null;
-        }
-
-        var headerValue = values.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(headerValue))
-        {
-            return null;
-        }
-
-        if (int.TryParse(headerValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
-        {
-            return TimeSpan.FromSeconds(seconds);
-        }
-
-        if (DateTimeOffset.TryParse(headerValue, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var retryAt))
-        {
-            var delay = retryAt - DateTimeOffset.UtcNow;
-            return delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
-        }
-
-        return null;
+        httpClient.Dispose();
     }
 
     public async Task<CreateBarConnectorResponse> CreateBarAsync(CreateBarConnectorRequest request,

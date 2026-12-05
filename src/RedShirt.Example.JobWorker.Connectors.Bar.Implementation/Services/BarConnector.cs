@@ -99,17 +99,17 @@ internal sealed class BarConnector(
 
         return ExecuteWithResilienceAsync(async innerToken =>
         {
-            var client = barApiClientFactory.CreateBarApiClient();
+            using var client = barApiClientFactory.CreateBarApiClient();
             return await client.CreateBarAsync(request, innerToken);
         }, cancellationToken);
     }
 
     public Task<GetBarConnectorResponse> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        return ExecuteWithResilienceAsync(innerToken =>
+        return ExecuteWithResilienceAsync(async innerToken =>
         {
-            var client = barApiClientFactory.CreateBarApiClient();
-            return client.GetBarByIdAsync(id, innerToken);
+            using var client = barApiClientFactory.CreateBarApiClient();
+            return await client.GetBarByIdAsync(id, innerToken);
         }, cancellationToken);
     }
 

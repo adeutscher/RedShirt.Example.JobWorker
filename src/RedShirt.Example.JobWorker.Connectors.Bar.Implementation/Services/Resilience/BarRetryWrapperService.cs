@@ -14,15 +14,21 @@ namespace RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Services.Resi
 /// </summary>
 internal interface IBarRetryWrapperService
 {
+    /// <summary>
+    ///     Executes <paramref name="func" /> with retry for expected transient Bar failures.
+    /// </summary>
     Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> func, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    ///     Executes <paramref name="func" /> with retry for expected transient Bar failures.
+    /// </summary>
     Task RunAsync(Func<CancellationToken, Task> func, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
 ///     Polly v8-based retry wrapper for Bar connector calls.
 ///     Retries when <see cref="IBarExceptionArbiterService" /> reports an expected transient failure,
-///     using exponential backoff via <see cref="ISleepService" />.
+///     using exponential backoff with jitter via <see cref="ISleepService" />.
 ///     <see cref="BarReasonToWaitException" /> instances are not retried here; they propagate to
 ///     <see cref="BarConnector" /> for indefinite respectful waiting.
 /// </summary>
@@ -34,6 +40,8 @@ internal sealed class BarRetryWrapperService(
     : IBarRetryWrapperService
 {
     private const int DefaultRetryCount = 3;
+
+    private const double MaximumJitter = 0.2;
 
     private ResiliencePipeline? _retryPipeline;
 
@@ -68,20 +76,45 @@ internal sealed class BarRetryWrapperService(
                 DelayGenerator = static _ => new ValueTask<TimeSpan?>(TimeSpan.Zero),
                 OnRetry = async args =>
                 {
+                    var delay = GetBackoffDelay(args.AttemptNumber);
                     logger.LogWarning(args.Outcome.Exception,
-                        "Retrying Bar connector operation after attempt {AttemptNumber}",
-                        args.AttemptNumber);
-                    await sleepService.DelayAsync(TimeSpan.FromSeconds(Math.Pow(2, args.AttemptNumber)),
-                        args.Context.CancellationToken);
+                        "Retrying Bar connector operation after attempt {AttemptNumber} in {Delay}",
+                        args.AttemptNumber, delay);
+                    await sleepService.DelayAsync(delay, args.Context.CancellationToken);
                 }
             })
             .Build();
     }
 
+    /// <summary>
+    ///     Exponential backoff (1s, 2s, 4s, etc) with up to <see cref="MaximumJitter" /> added on top.
+    /// </summary>
+    /// <param name="attemptNumber">Polly v8 zero-based attempt number (0 on the first retry).</param>
+    private static TimeSpan GetBackoffDelay(int attemptNumber)
+    {
+        var backoff = TimeSpan.FromSeconds(Math.Pow(2, attemptNumber));
+
+        // Jitter keeps callers that failed together from retrying together.
+        return backoff * (1 + Random.Shared.NextDouble() * MaximumJitter);
+    }
+
+    /// <summary>
+    ///     Try to get the wrapped exception.
+    /// </summary>
+    /// <param name="exception">Exception to be judged.</param>
+    /// <param name="wrappedException">
+    ///     If wrapping was appropriate, then will be <see cref="BarException" /> wrapped around the
+    ///     <paramref name="exception" />.
+    ///     If wrapping was not appropriate, then will be <c>null</c>.
+    /// </param>
+    /// <returns><c>true</c> if the exception was wrapped, else <c>false</c></returns>
     private bool TryGetWrappedException(Exception exception, out Exception? wrappedException)
     {
         wrappedException = null;
 
+        /* Handle Special Exceptions */
+
+        // Domain not-found is a specific connector outcome. Do not wrap as BarException.
         // ReSharper disable once ConvertIfStatementToSwitchStatement
         if (exception is BarRecordNotFoundException)
         {
@@ -94,6 +127,8 @@ internal sealed class BarRetryWrapperService(
             return false;
         }
 
+        /* Handle General Exceptions */
+
         var report = exceptionArbiterService.GetReport(exception);
 
         if (report.AlreadyHandled && exception is BarException)
@@ -103,6 +138,7 @@ internal sealed class BarRetryWrapperService(
 
         if (!report.IsExpected)
         {
+            // Throw raw unexpected exception
             return false;
         }
 
@@ -135,6 +171,7 @@ internal sealed class BarRetryWrapperService(
                 throw wrappedException;
             }
 
+            // Do a flat throw to preserve stack trace
             throw;
         }
     }
@@ -158,14 +195,22 @@ internal sealed class BarRetryWrapperService(
                 throw wrappedException;
             }
 
+            // Do a flat throw to preserve stack trace
             throw;
         }
     }
 
     internal sealed class ConfigurationModel
     {
+        /// <summary>
+        ///     Maximum number of retry attempts for expected transient Bar failures.
+        ///     When null, <see cref="DefaultRetryCount" /> is used.
+        /// </summary>
         public required int? RetryCount { get; init; }
 
+        /// <summary>
+        ///     Effective retry attempt count (floored at zero).
+        /// </summary>
         public int EffectiveRetryCount => Math.Max(0, RetryCount ?? DefaultRetryCount);
     }
 }

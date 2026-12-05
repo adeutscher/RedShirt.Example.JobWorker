@@ -80,6 +80,72 @@ public class BarApiClientTests
     }
 
     [Fact]
+    public async Task GetBarByIdAsync_WhenRateLimitedWithoutRetryAfter_ThrowsBarRateLimitedExceptionWithoutHint()
+    {
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        var client = CreateClient(handler);
+
+        var thrown = await Assert.ThrowsAsync<BarRateLimitedException>(() =>
+            client.GetBarByIdAsync(429, TestContext.Current.CancellationToken));
+
+        Assert.Null(thrown.RetryAfter);
+    }
+
+    [Fact]
+    public async Task GetBarByIdAsync_WhenRateLimitedWithRetryAfterDate_ThrowsWithDelayUntilThatDate()
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        response.Headers.RetryAfter =
+            new System.Net.Http.Headers.RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddMinutes(1));
+        var handler = new StubHttpMessageHandler(_ => response);
+        var client = CreateClient(handler);
+
+        var thrown = await Assert.ThrowsAsync<BarRateLimitedException>(() =>
+            client.GetBarByIdAsync(429, TestContext.Current.CancellationToken));
+
+        Assert.NotNull(thrown.RetryAfter);
+        Assert.InRange(thrown.RetryAfter.Value, TimeSpan.FromSeconds(50), TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task CreateBarAsync_WhenUnavailableWithRetryAfter_ThrowsBarTemporarilyUnavailableExceptionWithHint()
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        response.Headers.TryAddWithoutValidation("Retry-After", "7");
+        var handler = new StubHttpMessageHandler(_ => response);
+        var client = CreateClient(handler);
+
+        var thrown = await Assert.ThrowsAsync<BarTemporarilyUnavailableException>(() =>
+            client.CreateBarAsync(new CreateBarConnectorRequest {Name = "Created"},
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal(TimeSpan.FromSeconds(7), thrown.RetryAfter);
+    }
+
+    [Fact]
+    public async Task GetBarByIdAsync_WhenUnavailableWithoutRetryAfter_ThrowsHttpRequestException()
+    {
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var client = CreateClient(handler);
+
+        var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.GetBarByIdAsync(1, TestContext.Current.CancellationToken));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, thrown.StatusCode);
+    }
+
+    [Fact]
+    public void Dispose_DisposesHttpClient()
+    {
+        var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        var client = new BarApiClient(httpClient, "https://bar.local");
+
+        client.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => httpClient.CancelPendingRequests());
+    }
+
+    [Fact]
     public async Task GetBarByIdAsync_WhenSuccess_ReturnsMappedResponse()
     {
         var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
