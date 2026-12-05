@@ -6,7 +6,7 @@ namespace RedShirt.Example.JobWorker.Connectors.Common.Http.UnitTests.Tests.Serv
 
 public class OAuthTokenCacheTests
 {
-    private static OAuthClientCredentialsRequest CreateRequest()
+    private static OAuthClientCredentialsRequest CreateRequest(string scopeValue = "https://bar.local/api")
     {
         return new OAuthClientCredentialsRequest
         {
@@ -14,7 +14,7 @@ public class OAuthTokenCacheTests
             ClientIdPath = "/client/id",
             ClientSecretPath = "/client/secret",
             ScopeLabel = "audience",
-            ScopeValue = "https://bar.local/api"
+            ScopeValue = scopeValue
         };
     }
 
@@ -131,5 +131,50 @@ public class OAuthTokenCacheTests
 
         Assert.Equal("second-token", response.AccessToken);
         Assert.Equal(TokenCacheState.FreshToken, response.TokenCacheState);
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenRequestIsNull_ThrowsArgumentNullException()
+    {
+        var tokenSource = new Mock<IOAuthTokenSource>(MockBehavior.Strict);
+        var cache = new OAuthTokenCache(tokenSource.Object);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            cache.GetAsync(null!, false, false, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenRequestsDiffer_UsesSeparateCacheEntries()
+    {
+        var firstRequest = CreateRequest("https://bar.local/api-a");
+        var secondRequest = CreateRequest("https://bar.local/api-b");
+        var tokenSource = new Mock<IOAuthTokenSource>(MockBehavior.Strict);
+        var cache = new OAuthTokenCache(tokenSource.Object);
+
+        tokenSource
+            .Setup(s => s.GetTokenAsync(firstRequest, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthTokenResponse
+            {
+                AccessToken = "token-a",
+                ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(30)
+            });
+        tokenSource
+            .Setup(s => s.GetTokenAsync(secondRequest, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthTokenResponse
+            {
+                AccessToken = "token-b",
+                ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(30)
+            });
+
+        var first = await cache.GetAsync(firstRequest, false, false,
+            TestContext.Current.CancellationToken);
+        var second = await cache.GetAsync(secondRequest, false, false,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("token-a", first.AccessToken);
+        Assert.Equal(TokenCacheState.FreshToken, first.TokenCacheState);
+        Assert.Equal("token-b", second.AccessToken);
+        Assert.Equal(TokenCacheState.FreshToken, second.TokenCacheState);
+        tokenSource.VerifyAll();
     }
 }
