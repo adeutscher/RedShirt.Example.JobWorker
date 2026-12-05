@@ -6,6 +6,7 @@ using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Clients;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Factories;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Services;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Services.Resilience;
+using RedShirt.Example.JobWorker.Connectors.Common.Http.Extensions;
 using RedShirt.Example.JobWorker.Connectors.Common.Http.Services;
 
 namespace RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Extensions;
@@ -38,11 +39,13 @@ public static class ServiceCollectionExtensions
             .AddSingleton<IBarConnector, BarConnector>();
 
         services
-            .AddHttpClient(nameof(OAuthTokenSource));
+            .AddHttpClient(nameof(OAuthTokenSource))
+            .ConfigureConnectorPrimaryHandler();
 
         services
             .AddHttpClient(nameof(BarApiClient))
-            .AddHttpMessageHandler<BarApiClientHandler>();
+            .AddHttpMessageHandler<BarApiClientHandler>()
+            .ConfigureConnectorConnections<BarApiClientFactory.ConfigurationModel>(ConfigurationSectionName);
 
         return services;
     }

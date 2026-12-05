@@ -13,8 +13,17 @@ namespace RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Services.Resi
 
 internal interface IBarApiRequestHandlerRetryWrapperService
 {
+    /// <summary>
+    ///     Executes <paramref name="func" /> with up to two retries on <see cref="BarUnauthorizedException" />:
+    ///     first forces a fresh token (or escalates to fresh credentials when still inside the token
+    ///     refresh cooldown); second forces fresh credentials and a fresh token.
+    /// </summary>
     Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> func, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    ///     Ensures an unexpired bearer access token is loaded (from OAuth token cache or provider) and returns it.
+    ///     A held token past its expiry is replaced before use rather than waiting for an unauthorized response.
+    /// </summary>
     Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default);
 }
 
@@ -33,6 +42,9 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
 
     private const string PreviousAttemptInvolvedEscalation = "e";
 
+    /// <summary>
+    ///     Gate access to token retrieval in order to avoid a stampede on the token endpoint / secret manager.
+    /// </summary>
     private readonly SemaphoreSlim _tokenGate = new(1, 1);
 
     private HttpStatusCode? _previousAttemptStatusCode;
@@ -54,6 +66,16 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
             ScopeLabel = configuration.ScopeLabel,
             ScopeValue = configuration.ScopeValue
         };
+    }
+
+    /// <summary>
+    ///     The held access token, or null when none is held or it has passed its expiry.
+    /// </summary>
+    private string? GetUnexpiredAccessToken()
+    {
+        return _tokenResult is { } token && token.ExpiresAtUtc > DateTimeOffset.UtcNow
+            ? token.AccessToken
+            : null;
     }
 
     private bool IsWithinTokenRefreshCooldown()
@@ -84,6 +106,7 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
             && _previousAttemptStatusCode != HttpStatusCode.OK
             && IsAttemptWithinTokenRefreshCooldown())
         {
+            // Assume unauthorized
             throw new BarTemporarilyUnavailableException();
         }
 
@@ -111,23 +134,34 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
         return _retryPipeline ??= new ResiliencePipelineBuilder()
             .AddRetry(new RetryStrategyOptions
             {
-                MaxRetryAttempts = 2,
+                MaxRetryAttempts = 2, // Retry maximum of twice
                 ShouldHandle = args =>
                 {
-                    // ReSharper disable once DuplicatedSequentialIfBodies
-                    if (args is
+                    /*
+                     * An expected exception here suggests that either:
+                     *  * Token source threw a OAuthRequestException (HTTP 401), suggesting a bad secret
+                     *  * Handler threw a BarUnauthorizedException, suggesting an expired token
+                     */
+
+                    /*
+                     * An OAuthRequestException can only be handled if instigating incident was on the first attempt
+                     * (Polly v8 marks first attempt as 0)
+                     * did not involve a forced credentials pull from the secret manager.
+                     */
+                    // ReSharper disable once ConvertIfStatementToSwitchStatement
+                    if (args.AttemptNumber == 0
+                        // ReSharper disable once MergeIntoPattern
+                        && args.Outcome.Exception is OAuthRequestException
                         {
-                            AttemptNumber: 0, Outcome.Exception: OAuthRequestException
-                            {
-                                StatusCode: HttpStatusCode.Unauthorized,
-                                CredentialStorageProblem: false,
-                                FreshCredentialCacheResult: false
-                            }
+                            StatusCode: HttpStatusCode.Unauthorized,
+                            CredentialStorageProblem: false,
+                            FreshCredentialCacheResult: false
                         })
                     {
                         return PredicateResult.True();
                     }
 
+                    // ReSharper disable once ConvertIfStatementToReturnStatement
                     if (args.Outcome.Exception is BarUnauthorizedException
                         && !IsWithinTokenRefreshCooldown()
                         && !(
@@ -135,8 +169,10 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
                                 new ResiliencePropertyKey<bool>(PreviousAttemptInvolvedEscalation),
                                 out var previousAttemptInvolvedEscalation)
                             && previousAttemptInvolvedEscalation
-                        ))
+                        )
+                       )
                     {
+                        // A BarUnauthorizedException suggests that the HTTP handler for the remote API returned a 401. 
                         return PredicateResult.True();
                     }
 
@@ -148,6 +184,12 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
                     await _tokenGate.WaitAsync(args.Context.CancellationToken);
                     try
                     {
+                        /*
+                         * Force if one of the following is true:
+                         *  * Second attempt (Polly v8 starts at 0, so attempt '1' is the second one)
+                         *  * Previous attempt was already to OAuth (suggesting a problem during the client's first attempt)
+                         *      * OAuth properties were already handled during ShouldHandle
+                         */
                         var forceFreshCredentials = args.AttemptNumber >= 1
                                                     || args.Outcome.Exception is OAuthRequestException;
 
@@ -164,15 +206,20 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
                         }
                         catch (OAuthRequestException) when (!forceFreshCredentials)
                         {
+                            // Stale client credentials are still cached
+                            // Trying to escalate to forced credentials immediately. The alternative is
+                            // spending time on another call to the HttpHandler that we are almost certain will splatter
                             args.Context.Properties.Set(
                                 new ResiliencePropertyKey<bool>(PreviousAttemptInvolvedEscalation), true);
                             result = await RefreshAndGetAccessTokenAsync(true, true, args.Context.CancellationToken);
                         }
 
+                        // ReSharper disable once ConvertIfStatementToSwitchStatement
                         if (forceFreshCredentials
                             && (string.Equals(previousAccessToken, result.AccessToken, StringComparison.Ordinal)
                                 || result.TokenCacheState != TokenCacheState.ForcedCredentialRetrieval))
                         {
+                            // Same token after forced credential refresh, so unauthorized cannot be recovered.
                             throw new BarUnauthorizedException();
                         }
                     }
@@ -187,21 +234,22 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
 
     public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default)
     {
-        if (_tokenResult is not null)
+        if (GetUnexpiredAccessToken() is { } accessToken)
         {
-            return _tokenResult.AccessToken;
+            return accessToken;
         }
 
         await _tokenGate.WaitAsync(cancellationToken);
         try
         {
-            if (_tokenResult is not null)
+            if (GetUnexpiredAccessToken() is { } lockedAccessToken) // Need to re-check after acquiring lock
             {
-                return _tokenResult.AccessToken;
+                return lockedAccessToken;
             }
 
-            await RefreshAndGetAccessTokenAsync(false, false, cancellationToken);
-            return _tokenResult!.AccessToken;
+            // Missing or expired, so the token cache will request a new token.
+            var result = await RefreshAndGetAccessTokenAsync(false, false, cancellationToken);
+            return result.AccessToken;
         }
         finally
         {
@@ -219,18 +267,42 @@ internal sealed class BarApiRequestHandlerRetryWrapperService(
 
     internal sealed class ConfigurationModel
     {
+        /// <summary>
+        ///     Absolute URL of the OAuth token endpoint used for Bar bearer tokens.
+        /// </summary>
         public required string TokenUrl { get; init; }
 
+        /// <summary>
+        ///     Secret-manager path for the OAuth client id.
+        /// </summary>
         public required string ClientIdPath { get; init; }
 
+        /// <summary>
+        ///     Secret-manager path for the OAuth client secret.
+        /// </summary>
         public required string ClientSecretPath { get; init; }
 
+        /// <summary>
+        ///     Optional form-field name used for the scope/audience-style parameter
+        ///     (for example <c>scope</c> or <c>audience</c>).
+        /// </summary>
         public required string? ScopeLabel { get; init; }
 
+        /// <summary>
+        ///     Optional value for <see cref="ScopeLabel" />.
+        /// </summary>
         public required string? ScopeValue { get; init; }
 
+        /// <summary>
+        ///     Seconds after a token fetch during which the token is considered stable.
+        ///     When still within this window, an unauthorized response is not retried.
+        ///     When null, <see cref="DefaultTokenRefreshCooldownSeconds" /> is used.
+        /// </summary>
         public required int? TokenRefreshCooldownSeconds { get; init; }
 
+        /// <summary>
+        ///     Effective stability window for a token fetch.
+        /// </summary>
         public TimeSpan EffectiveTokenRefreshCooldown =>
             TimeSpan.FromSeconds(Math.Max(1, TokenRefreshCooldownSeconds ?? DefaultTokenRefreshCooldownSeconds));
     }

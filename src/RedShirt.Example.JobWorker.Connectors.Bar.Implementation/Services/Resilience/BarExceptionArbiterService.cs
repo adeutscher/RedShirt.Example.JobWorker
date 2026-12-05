@@ -61,6 +61,7 @@ internal sealed class BarExceptionArbiterService : IBarExceptionArbiterService
 
     private static BarExceptionArbiterReport ClassifyHttpRequestException(HttpRequestException exception)
     {
+        // No HTTP response (DNS, connection refused, TLS errors, etc.), so treat as transient infra.
         if (exception.StatusCode is null)
         {
             return Fresh(true, true, true);
@@ -72,6 +73,7 @@ internal sealed class BarExceptionArbiterService : IBarExceptionArbiterService
             return Fresh(true, true, true);
         }
 
+        // Auth / not-found style failures can be fixed externally. Do not retry locally.
         // ReSharper disable once ConvertIfStatementToReturnStatement
         if (exception.StatusCode is HttpStatusCode.Unauthorized
             or HttpStatusCode.Forbidden
@@ -80,6 +82,7 @@ internal sealed class BarExceptionArbiterService : IBarExceptionArbiterService
             return Fresh(true, false, true);
         }
 
+        // Other HTTP client errors (validation, conflict, etc.) are expected but not retryable.
         return Fresh(true, false, false);
     }
 
@@ -106,15 +109,20 @@ internal sealed class BarExceptionArbiterService : IBarExceptionArbiterService
             OAuthRequestException => Fresh(true, true, true),
             OAuthRequestJsonException => Fresh(true, false, false),
             BarRecordNotFoundException => Fresh(true, false, false),
+            // ReSharper disable once DuplicatedSwitchExpressionArms
             BarUnauthorizedException => Fresh(true, false, true),
             BarException w =>
                 Handled(true, w is {IsHandled: false, CouldBeTransient: true}, w.CouldBeExternallySolvable),
+            // Client credentials come from the secret manager. Honour prior classification.
             WorkerSecretManagerException w =>
                 Handled(true, w is {IsHandled: false, CouldBeTransient: true}, w.CouldBeExternallySolvable),
             HttpRequestException http => ClassifyHttpRequestException(http),
             SocketException
                 or TimeoutException => Fresh(true, true, true),
+            // Malformed / unexpected payload. Expected from a bad response, not retryable.
             JsonException => Fresh(true, false, false),
+            // HttpClient timeouts commonly surface as TaskCanceledException.
+            // Must be matched before OperationCanceledException (TCE derives from OCE).
             TaskCanceledException => Fresh(true, true, true),
             OperationCanceledException => Fresh(true, false, false),
             ArgumentException => Fresh(true, false, false),

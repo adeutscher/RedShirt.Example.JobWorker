@@ -141,7 +141,7 @@ public class BarRetryWrapperServiceTests
     }
 
     [Fact]
-    public async Task RunAsync_WhenTransientFailureThenSuccess_RetriesWithExponentialBackoff()
+    public async Task RunAsync_WhenTransientFailureThenSuccess_RetriesWithExponentialBackoffAndJitter()
     {
         var attempts = 0;
         var capturedDelays = new List<TimeSpan>();
@@ -152,7 +152,7 @@ public class BarRetryWrapperServiceTests
 
         var result = await sut.RunAsync(_ =>
         {
-            if (++attempts == 1)
+            if (++attempts < 3)
             {
                 throw new HttpRequestException("transient", null, HttpStatusCode.ServiceUnavailable);
             }
@@ -161,7 +161,9 @@ public class BarRetryWrapperServiceTests
         }, TestContext.Current.CancellationToken);
 
         Assert.Equal("ok", result);
-        Assert.Equal(2, attempts);
-        Assert.Equal([TimeSpan.FromSeconds(1)], capturedDelays);
+        Assert.Equal(3, attempts);
+        Assert.Equal(2, capturedDelays.Count);
+        Assert.InRange(capturedDelays[0], TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1.2));
+        Assert.InRange(capturedDelays[1], TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2.4));
     }
 }

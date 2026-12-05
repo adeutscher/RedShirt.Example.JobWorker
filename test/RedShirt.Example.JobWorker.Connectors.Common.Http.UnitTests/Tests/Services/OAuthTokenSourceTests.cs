@@ -17,15 +17,15 @@ public class OAuthTokenSourceTests
     private const string ClientIdPath = "/client/id";
     private const string ClientSecretPath = "/client/secret";
 
-    private static OAuthClientCredentialsRequest CreateRequest()
+    private static OAuthClientCredentialsRequest CreateRequest(string? scopeLabel = null, string? scopeValue = null)
     {
         return new OAuthClientCredentialsRequest
         {
             TokenUrl = "https://auth.local/oauth/token",
             ClientIdPath = ClientIdPath,
             ClientSecretPath = ClientSecretPath,
-            ScopeLabel = null,
-            ScopeValue = null
+            ScopeLabel = scopeLabel,
+            ScopeValue = scopeValue
         };
     }
 
@@ -80,6 +80,21 @@ public class OAuthTokenSourceTests
     }
 
     [Fact]
+    public async Task GetTokenAsync_WhenAccessTokenMissing_ThrowsOAuthRequestJsonException()
+    {
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"expires_in\":60}", Encoding.UTF8, "application/json")
+        });
+        var secretManager = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
+        SetupSecrets(secretManager);
+        var sut = CreateSut(handler, secretManager);
+
+        await Assert.ThrowsAsync<OAuthRequestJsonException>(() =>
+            sut.GetTokenAsync(CreateRequest(), cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task GetTokenAsync_WhenExpiresInMissing_UsesConfiguredFallbackLifetime()
     {
         var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -98,6 +113,17 @@ public class OAuthTokenSourceTests
     }
 
     [Fact]
+    public async Task GetTokenAsync_WhenRequestIsNull_ThrowsArgumentNullException()
+    {
+        var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("should not call http"));
+        var secretManager = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
+        var sut = CreateSut(handler, secretManager);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            sut.GetTokenAsync(null!, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task GetTokenAsync_WhenResponseIsInvalidJson_ThrowsOAuthRequestJsonException()
     {
         var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -113,7 +139,42 @@ public class OAuthTokenSourceTests
     }
 
     [Fact]
-    public async Task GetTokenAsync_WhenSecretManagerFails_ThrowsOAuthRequestExceptionWithCredentialStorageProblem()
+    public async Task GetTokenAsync_WhenScopeConfigured_PostsClientCredentialsForm()
+    {
+        string? body = null;
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            body = request.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken)
+                .GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"access_token\":\"access-token\",\"expires_in\":120}",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        });
+        var secretManager = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
+        SetupSecrets(secretManager);
+        var sut = CreateSut(handler, secretManager);
+
+        await sut.GetTokenAsync(CreateRequest("audience", "https://bar.local/api"),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("https://auth.local/oauth/token", request.RequestUri?.ToString());
+        Assert.Contains("grant_type=client_credentials", body);
+        Assert.Contains("client_id=client-id", body);
+        Assert.Contains("client_secret=client-secret", body);
+        Assert.Contains("audience=https%3A%2F%2Fbar.local%2Fapi", body);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetTokenAsync_WhenSecretManagerFails_ThrowsOAuthRequestExceptionWithCredentialStorageProblem(
+        bool force)
     {
         var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("should not call http"));
         var secretManager = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
@@ -121,7 +182,7 @@ public class OAuthTokenSourceTests
             .Setup(s => s.GetSecretsAsync(
                 It.IsAny<List<string>>(),
                 null,
-                It.IsAny<bool>(),
+                force,
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new WorkerSecretManagerException("secret store unavailable")
             {
@@ -132,19 +193,24 @@ public class OAuthTokenSourceTests
         var sut = CreateSut(handler, secretManager);
 
         var thrown = await Assert.ThrowsAsync<OAuthRequestException>(() =>
-            sut.GetTokenAsync(CreateRequest(), cancellationToken: TestContext.Current.CancellationToken));
+            sut.GetTokenAsync(CreateRequest(), force, TestContext.Current.CancellationToken));
 
         Assert.True(thrown.CredentialStorageProblem);
+        // The cache layer is assumed to work, so a failure is blamed on the secret manager behind it.
         Assert.Null(thrown.StatusCode);
         Assert.True(thrown.FreshCredentialCacheResult);
+        Assert.IsType<WorkerSecretManagerException>(thrown.InnerException);
     }
 
-    [Fact]
-    public async Task GetTokenAsync_WhenTokenEndpointReturnsNonSuccess_ThrowsOAuthRequestException()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetTokenAsync_WhenTokenEndpointReturnsNonSuccess_ThrowsOAuthRequestException(
+        bool queriedSecretManager)
     {
         var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
         var secretManager = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
-        SetupSecrets(secretManager, true);
+        SetupSecrets(secretManager, queriedSecretManager);
         var sut = CreateSut(handler, secretManager);
 
         var thrown = await Assert.ThrowsAsync<OAuthRequestException>(() =>
@@ -152,7 +218,8 @@ public class OAuthTokenSourceTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, thrown.StatusCode);
         Assert.False(thrown.CredentialStorageProblem);
-        Assert.True(thrown.FreshCredentialCacheResult);
+        // Only credentials freshly pulled from the secret manager count as a fresh credential result.
+        Assert.Equal(queriedSecretManager, thrown.FreshCredentialCacheResult);
     }
 
     [Fact]
