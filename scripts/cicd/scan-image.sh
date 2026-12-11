@@ -18,12 +18,14 @@ if ! command -v trivy >/dev/null 2>&1; then
   exit 1
 fi
 
+trivy_json="$report_dir/trivy-image.json"
+
 trivy_args=(
   image
   --severity HIGH,CRITICAL
   --exit-code 1
   --format json
-  --output "$report_dir/trivy-image.json"
+  --output "${trivy_json}"
 )
 
 if [[ -f trivy-policy.rego ]]; then
@@ -31,6 +33,8 @@ if [[ -f trivy-policy.rego ]]; then
 fi
 
 echo "==> trivy image $image_ref"
-trivy "${trivy_args[@]}" "$image_ref"
+if ! trivy "${trivy_args[@]}" "$image_ref"; then
+  trivy convert --format table --exit-code 1 "${trivy_json}"
+fi
 
 echo "==> image scan clean, report in $report_dir"
