@@ -1,4 +1,3 @@
-using Moq;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Clients;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Exceptions;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Services.Resilience;

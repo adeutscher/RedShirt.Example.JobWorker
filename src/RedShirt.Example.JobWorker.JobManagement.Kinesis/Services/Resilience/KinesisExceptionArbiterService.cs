@@ -106,7 +106,7 @@ internal class KinesisExceptionArbiterService(IAwsExceptionArbiterService awsExc
             KinesisProvisionedThroughputExceededException => Fresh(true, true, true),
             KinesisLimitExceededException => Fresh(true, true, true),
             KinesisInternalFailureException => Fresh(true, true, true),
-            Amazon.Kinesis.Model.ThrottlingException =>  Fresh(true, true, true),
+            Amazon.Kinesis.Model.ThrottlingException => Fresh(true, true, true),
             KMSThrottlingException => Fresh(true, true, true),
             KMSDisabledException => Fresh(true, true, true),
 

@@ -26,7 +26,7 @@ Each delivery, including each reclaim, adds one to the entry's delivery count. W
 pending entries at once, the claim only succeeds for the first one, so each entry is reclaimed by one worker.
 
 | Setting                        | Default      | Notes                                               |
-| ------------------------------ | ------------ | --------------------------------------------------- |
+|--------------------------------|--------------|-----------------------------------------------------|
 | `PENDING_RECLAIM_IDLE_SECONDS` | 300          | Zero or negative disables reclaiming and heartbeats |
 | `MAXIMUM_DELIVERIES`           | 5            | Zero or negative uses the default                   |
 | `CONSUMER_NAME`                | Machine name | Must be unique for each running worker              |

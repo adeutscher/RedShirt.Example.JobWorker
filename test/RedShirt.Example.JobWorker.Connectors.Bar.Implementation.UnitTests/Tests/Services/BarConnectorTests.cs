@@ -76,6 +76,25 @@ public class BarConnectorTests
     }
 
     [Fact]
+    public async Task CreateAsync_WhenSuccessful_DisposesClient()
+    {
+        var apiClient = new Mock<IBarApiClient>(MockBehavior.Strict);
+        apiClient.Setup(c => c.Dispose());
+        apiClient
+            .Setup(c => c.CreateBarAsync(It.Is<CreateBarConnectorRequest>(r => r.Name == "alpha"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CreateBarConnectorResponse {Id = 7, Name = "alpha"});
+
+        var connector = CreateConnector(apiClient);
+
+        var response = await connector.CreateAsync(new CreateBarConnectorRequest {Name = "alpha"},
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, response.Id);
+        apiClient.Verify(c => c.Dispose(), Times.Once);
+    }
+
+    [Fact]
     public async Task GetByIdAsync_WhenRateLimitedThenSuccess_SleepsUsingRetryAfterAndReturnsRecord()
     {
         var attempts = 0;
@@ -103,25 +122,6 @@ public class BarConnectorTests
         Assert.Equal([TimeSpan.FromSeconds(2)], capturedDelays);
         // One client per attempt, each disposed afterwards.
         apiClient.Verify(c => c.Dispose(), Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task CreateAsync_WhenSuccessful_DisposesClient()
-    {
-        var apiClient = new Mock<IBarApiClient>(MockBehavior.Strict);
-        apiClient.Setup(c => c.Dispose());
-        apiClient
-            .Setup(c => c.CreateBarAsync(It.Is<CreateBarConnectorRequest>(r => r.Name == "alpha"),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CreateBarConnectorResponse {Id = 7, Name = "alpha"});
-
-        var connector = CreateConnector(apiClient);
-
-        var response = await connector.CreateAsync(new CreateBarConnectorRequest {Name = "alpha"},
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(7, response.Id);
-        apiClient.Verify(c => c.Dispose(), Times.Once);
     }
 
     [Fact]

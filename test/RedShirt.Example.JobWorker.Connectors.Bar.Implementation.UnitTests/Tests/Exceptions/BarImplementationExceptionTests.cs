@@ -8,20 +8,20 @@ namespace RedShirt.Example.JobWorker.Connectors.Bar.Implementation.UnitTests.Tes
 public class BarImplementationExceptionTests
 {
     [Fact]
-    public void BarUnauthorizedException_UsesStableMessage()
-    {
-        var exception = new BarUnauthorizedException();
-
-        Assert.Equal("Bar API rejected the bearer token.", exception.Message);
-        Assert.Null(exception.InnerException);
-    }
-
-    [Fact]
     public void BarTemporarilyUnavailableException_UsesStableMessage()
     {
         var exception = new BarTemporarilyUnavailableException();
 
         Assert.Equal("Bar is assumed to be unavailable for the time being.", exception.Message);
+        Assert.Null(exception.InnerException);
+    }
+
+    [Fact]
+    public void BarUnauthorizedException_UsesStableMessage()
+    {
+        var exception = new BarUnauthorizedException();
+
+        Assert.Equal("Bar API rejected the bearer token.", exception.Message);
         Assert.Null(exception.InnerException);
     }
 }

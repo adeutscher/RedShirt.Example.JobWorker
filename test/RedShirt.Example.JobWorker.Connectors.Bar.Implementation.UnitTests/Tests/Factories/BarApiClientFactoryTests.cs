@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Options;
-using Moq;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Clients;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Factories;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Services.Resilience;

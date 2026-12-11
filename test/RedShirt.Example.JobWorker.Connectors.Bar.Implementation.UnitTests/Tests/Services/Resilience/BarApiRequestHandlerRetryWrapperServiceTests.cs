@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Exceptions;
 using RedShirt.Example.JobWorker.Connectors.Bar.Implementation.Services.Resilience;
 using RedShirt.Example.JobWorker.Connectors.Common.Http.Enums;
