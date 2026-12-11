@@ -33,8 +33,13 @@ Cons of carving off logic:
 
 If you wanted to carve off logic into NuGets, then I would suggest:
 
-* Common projects such as `Common.Distributed` (Redis), secret managers.
-    * These are also used by the [API template](https://github.com/adeutscher/RedShirt.Example.Api).
+* Common projects
+    * Such as:
+        * `Common.Distributed` (Redis)
+        * Secret Managers
+        * HTTP connectors (at the very least `Connectors.Common.Http`)
+    * Many of these projects are also used by
+      the [API template](https://github.com/adeutscher/RedShirt.Example.Api).
 * Job sources, with a few warnings:
     * Definitions for key structures like `IJobSource` are stored in `Core`. The `Core` project has not been structured
       with packaging in mind, so that would need some review to check if you'd want to package the entire thing in a

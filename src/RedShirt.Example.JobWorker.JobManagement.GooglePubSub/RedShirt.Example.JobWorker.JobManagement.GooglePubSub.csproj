@@ -7,11 +7,11 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Google.Cloud.PubSub.V1" Version="3.40.0" />
+        <PackageReference Include="Google.Cloud.PubSub.V1" Version="3.40.0"/>
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\RedShirt.Example.JobWorker.Core\RedShirt.Example.JobWorker.Core.csproj" />
+        <ProjectReference Include="..\RedShirt.Example.JobWorker.Core\RedShirt.Example.JobWorker.Core.csproj"/>
     </ItemGroup>
 
 </Project>

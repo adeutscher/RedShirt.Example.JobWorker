@@ -17,7 +17,7 @@ instead of lost.
 How many times a message may be delivered depends on the queue type:
 
 | Queue type | Delivery count                         | Deliveries before rejecting without requeue                   |
-| ---------- | -------------------------------------- | ------------------------------------------------------------- |
+|------------|----------------------------------------|---------------------------------------------------------------|
 | Quorum     | `x-delivery-count` header              | `JOB_SOURCE__RABBITMQ__MAXIMUM_DELIVERIES` (default 5)        |
 | Classic    | Not tracked, only a `redelivered` flag | 2 (the first delivery and one redelivery), whatever the limit |
 
@@ -29,5 +29,6 @@ Since RabbitMQ 4.0, quorum queues also have a broker-side `delivery-limit` of 20
 applies. A policy that sets `delivery-limit` to `-1` disables the broker's limit.
 
 The worker's limit is checked when it acknowledges a message. A message that crashes the worker every time is never
-acknowledged, so the worker's limit cannot stop it. Whether the broker's `delivery-limit` counts those returns depends on
+acknowledged, so the worker's limit cannot stop it. Whether the broker's `delivery-limit` counts those returns depends
+on
 the RabbitMQ version, so check it for the version you run.
