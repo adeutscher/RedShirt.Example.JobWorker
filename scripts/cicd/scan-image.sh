@@ -25,6 +25,7 @@ trivy_args=(
   --severity HIGH,CRITICAL
   --exit-code 1
   --format json
+  --ignorefile "${repo_root}/.trivyignore.yaml"
   --output "${trivy_json}"
 )
 
