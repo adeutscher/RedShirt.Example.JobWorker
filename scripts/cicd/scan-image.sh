@@ -35,7 +35,7 @@ fi
 
 echo "==> trivy image $image_ref"
 if ! trivy "${trivy_args[@]}" "$image_ref"; then
-  trivy convert --format table --exit-code 1 "${trivy_json}"
+  trivy convert --format table --exit-code 1 "${trivy_json}" >&2
 fi
 
 echo "==> image scan clean, report in $report_dir"
