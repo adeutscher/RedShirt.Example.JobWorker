@@ -19,6 +19,7 @@ docker build \
   --pull \
   --build-arg "BUILD_CONFIGURATION=${BUILD_CONFIGURATION:-Release}" \
   --build-arg "TESTS_ENABLE=${TESTS_ENABLE:-1}" \
+  "${@}" \
   -t "$image_ref" .
 
 echo "$image_ref" > artifacts/image-tag.txt
