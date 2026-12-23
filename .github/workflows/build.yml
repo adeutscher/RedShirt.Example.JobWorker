@@ -6,6 +6,11 @@ on:
   push:
     branches:
       - develop
+  # Weekly build of develop, so that drift in base images, tool downloads, and newly published vulnerabilities shows
+  # up even when nothing is merged. GitHub only runs schedules from the default branch (develop) and checks out its
+  # latest commit. Times are UTC.
+  schedule:
+    - cron: '17 6 * * 1'
 
 # The job only reads the repository. Without this, GITHUB_TOKEN gets the repository's default permissions, which may
 # include write access.
@@ -14,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     env:
       IMAGE_NAME: job-worker
