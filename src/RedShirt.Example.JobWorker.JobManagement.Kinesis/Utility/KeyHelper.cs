@@ -23,17 +23,6 @@ internal static class KeyHelper
         return $"checkpoint:{GetShardWorkerId(streamArn, shardName)}";
     }
 
-    /// <summary>
-    ///     Checkpoint key used before the stream name was added (<c>checkpoint:{application}-{shard}</c>).
-    ///     Read only as a fallback, so that existing long-term checkpoints carry over instead of the stream being replayed
-    ///     from <c>TRIM_HORIZON</c>. Once every shard has saved a checkpoint under the new key (or the old records have
-    ///     expired), this fallback can be removed.
-    /// </summary>
-    internal static string GetLegacyCheckpointKey(string shardName)
-    {
-        return $"checkpoint:{ApplicationName}-{shardName}";
-    }
-
     internal static string GetLockKey(string streamArn, string shardName)
     {
         return $"lock:{GetShardWorkerId(streamArn, shardName)}";

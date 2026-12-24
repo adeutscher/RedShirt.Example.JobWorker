@@ -29,17 +29,17 @@ Shard checkpoints and shard locks are stored under keys in the form `checkpoint:
 `shardId-000000000000` repeat across streams, so including the stream name keeps deployments that share Redis or the
 DynamoDB checkpoint table from overwriting each other's checkpoints or holding each other's locks.
 
-Earlier versions used `checkpoint:{application}-{shard}` and `lock:{application}-{shard}`. When upgrading:
+Earlier versions used `checkpoint:{application}-{shard}` and `lock:{application}-{shard}`. For a while the worker also
+read the old checkpoint key as a fallback, so that long-term checkpoints carried over. That fallback has been removed.
+When upgrading from a version that still uses the old keys:
 
-* Long-term checkpoints carry over. If no DynamoDB record exists under the new key, the worker reads the old key, and
-  its next checkpoint is saved under the new key. The stream is not replayed from `TRIM_HORIZON`.
+* Long-term checkpoints do not carry over. A shard with no DynamoDB record under the new key starts from the configured
+  starting position, which can mean replaying the stream from `TRIM_HORIZON`. To avoid that, first run a version that
+  still has the fallback until every shard has saved a checkpoint under the new key.
 * Short-term iterators in Redis do not carry over, but they only live for a few minutes, and a missing iterator falls
   back to the long-term checkpoint.
 * Locks do not carry over. During a rolling deploy, an old instance and a new instance could both read the same shard
   and run its records twice. Stop the old instances before starting the new ones.
-
-The fallback to the old checkpoint key can be removed once every shard has saved a checkpoint under the new key, or once
-the old records have expired.
 
 ## Checkpoint Ordering
 

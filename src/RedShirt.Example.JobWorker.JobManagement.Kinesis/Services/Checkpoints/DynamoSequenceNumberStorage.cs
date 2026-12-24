@@ -45,15 +45,12 @@ internal class DynamoSequenceNumberStorage(
 
     /// <summary>
     ///     Read the last sequence number for a shard.
-    ///     If there is none under the current key, read the key format used before the stream name was added, so that an
-    ///     upgrade carries the checkpoint over instead of replaying the stream. The next save writes the current key.
     /// </summary>
     public Task<string?> GetLastSequenceNumber(string key, CancellationToken cancellationToken = default)
     {
         return retryWrapperService.RunAsync(async ct =>
         {
-            var record = await LoadAsync(KeyHelper.GetCheckpointKey(kinesisOptions.Value.StreamArn, key), ct)
-                         ?? await LoadAsync(KeyHelper.GetLegacyCheckpointKey(key), ct);
+            var record = await LoadAsync(KeyHelper.GetCheckpointKey(kinesisOptions.Value.StreamArn, key), ct);
             return record?.Value;
         }, cancellationToken);
     }

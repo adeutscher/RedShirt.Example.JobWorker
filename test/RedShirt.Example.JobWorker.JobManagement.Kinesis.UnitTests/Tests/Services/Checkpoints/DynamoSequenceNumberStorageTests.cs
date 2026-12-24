@@ -68,7 +68,7 @@ public class DynamoSequenceNumberStorageTests
     }
 
     [Fact]
-    public async Task Test_Get_CurrentKeyIncludesStreamName_AndSkipsLegacyWhenFound()
+    public async Task Test_Get_CurrentKeyIncludesStreamName()
     {
         var ctx = new Mock<IDynamoDBContext>(MockBehavior.Strict);
         var currentKey = KeyHelper.GetCheckpointKey(KinesisTestOptions.StreamArn, "shardId-000000000001");
@@ -112,10 +112,9 @@ public class DynamoSequenceNumberStorageTests
         var result = await storage.GetLastSequenceNumber("foo", TestContext.Current.CancellationToken);
         Assert.Null(result);
 
-        // Nothing under the current key, so the legacy key is read as well. Both miss.
-        Assert.Equal(2, ctx.Invocations.Count);
+        // Only the current key is read.
+        Assert.Single(ctx.Invocations);
         Assert.Equal(KeyHelper.GetCheckpointKey(KinesisTestOptions.StreamArn, "foo"), ctx.Invocations[0].Arguments[0]);
-        Assert.Equal(KeyHelper.GetLegacyCheckpointKey("foo"), ctx.Invocations[1].Arguments[0]);
         Assert.All(ctx.Invocations, invocation =>
         {
             var opConfig = invocation.Arguments[1] as LoadConfig;
@@ -123,31 +122,6 @@ public class DynamoSequenceNumberStorageTests
             Assert.Equal(tableName, opConfig.OverrideTableName);
             Assert.Equal(TestContext.Current.CancellationToken, invocation.Arguments[2]);
         });
-    }
-
-    [Fact]
-    public async Task Test_Get_FallsBackToLegacyKey()
-    {
-        var ctx = new Mock<IDynamoDBContext>(MockBehavior.Strict);
-        ctx.Setup(c => c.LoadAsync<DynamoSequenceNumberStorage.Record>(
-                KeyHelper.GetCheckpointKey(KinesisTestOptions.StreamArn, "shard-1"), It.IsAny<LoadConfig>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DynamoSequenceNumberStorage.Record?) null);
-        ctx.Setup(c => c.LoadAsync<DynamoSequenceNumberStorage.Record>(
-                KeyHelper.GetLegacyCheckpointKey("shard-1"), It.IsAny<LoadConfig>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DynamoSequenceNumberStorage.Record {Value = "legacy"});
-
-        var storage = new DynamoSequenceNumberStorage(ctx.Object, Mock.Of<IAmazonDynamoDB>(MockBehavior.Strict),
-            new PassthroughRetryWrapper(), Options.Create(
-                new DynamoSequenceNumberStorage.ConfigurationModel
-                {
-                    TableName = "table",
-                    RecordDurationHours = 1
-                }), KinesisTestOptions.Create(), NullLogger<DynamoSequenceNumberStorage>.Instance);
-
-        var result = await storage.GetLastSequenceNumber("shard-1", TestContext.Current.CancellationToken);
-
-        Assert.Equal("legacy", result);
     }
 
     [Fact]

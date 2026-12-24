@@ -14,8 +14,7 @@ internal interface IShortTermIteratorStorage
 
 /// <summary>
 ///     Short-lived shard iterators in the remote cache.
-///     There is no fallback to the key format used before the stream name was added: iterators expire within minutes,
-///     and a missing iterator falls back to the long-term sequence number checkpoint.
+///     Iterators expire within minutes, and a missing iterator falls back to the long-term sequence number checkpoint.
 /// </summary>
 internal class RemoteCacheShortTermIteratorStorage(
     IRemoteCacheService remoteCacheService,

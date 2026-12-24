@@ -36,11 +36,4 @@ public class KeyHelperTests
         Assert.Equal($"lock:{ApplicationName}:orders:shardId-000000000000",
             KeyHelper.GetLockKey(arn, "shardId-000000000000"));
     }
-
-    [Fact]
-    public void LegacyCheckpointKey_MatchesFormatBeforeStreamName()
-    {
-        Assert.Equal($"checkpoint:{ApplicationName}-shardId-000000000000",
-            KeyHelper.GetLegacyCheckpointKey("shardId-000000000000"));
-    }
 }
