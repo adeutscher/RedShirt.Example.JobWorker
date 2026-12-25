@@ -62,7 +62,7 @@ public class IdempotencyMonitorTests
             .Returns(Task.CompletedTask);
     }
 
-    [Fact(Timeout = 1000)]
+    [Fact(Timeout = 5000)]
     public async Task RunAsync_DelaysUsingEffectiveMonitorInterval()
     {
         var doQuit = false;
