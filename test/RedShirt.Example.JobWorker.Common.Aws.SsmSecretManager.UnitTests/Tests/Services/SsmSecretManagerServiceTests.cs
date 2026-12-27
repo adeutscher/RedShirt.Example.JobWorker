@@ -28,13 +28,21 @@ public class SsmSecretManagerServiceTests
         [Theory]
         [InlineData("")]
         [InlineData(" ")]
-        [InlineData("flat-name")]
         [InlineData("bad key")]
+        [InlineData("bad$name")]
+        [InlineData("name\n")]
         [InlineData("/bad key")]
         [InlineData("/bad$key")]
+        [InlineData("/a\n")]
         [InlineData("/trailing/")]
         [InlineData("/empty//segment")]
         [InlineData("/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p")]
+        [InlineData("arn:aws:ssm:us-east-1:123456789012:parameter/")]
+        [InlineData("arn:aws:ssm:us-east-1:123456789012:parameter/bad key")]
+        [InlineData("arn:aws:ssm:us-east-1:123456789012:parameter/empty//segment")]
+        [InlineData("arn:aws:ssm:us-east-1:12345:parameter/short-account")]
+        [InlineData("arn:aws:ssm::123456789012:parameter/no-region")]
+        [InlineData("arn:aws:s3:::not-a-parameter")]
         public async Task InvalidKey_ThrowsSecretManagerExceptionWithoutCallingSsm(string key)
         {
             var ssm = new Mock<IAmazonSimpleSystemsManagement>(MockBehavior.Strict);
@@ -50,10 +58,13 @@ public class SsmSecretManagerServiceTests
             ssm.VerifyNoOtherCalls();
         }
 
-        [Fact]
-        public async Task KeyLongerThan2048Characters_ThrowsSecretManagerException()
+        [Theory]
+        [InlineData("/")]
+        [InlineData("")]
+        [InlineData("arn:aws:ssm:us-east-1:123456789012:parameter/")]
+        public async Task NameLongerThan2048Characters_ThrowsSecretManagerException(string prefix)
         {
-            var key = "/" + new string('a', 2048);
+            var key = prefix + new string('a', 2049);
             var ssm = new Mock<IAmazonSimpleSystemsManagement>(MockBehavior.Strict);
             var service = new SsmSecretManagerService(ssm.Object, new PassthroughRetryWrapper());
 
@@ -144,6 +155,11 @@ public class SsmSecretManagerServiceTests
         [InlineData("/Dev/DBServer/MySQL/db-string13")]
         [InlineData("/path.with-dots_and-dashes/value")]
         [InlineData("/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o")]
+        [InlineData("MyParameter")]
+        [InlineData("flat-name.with_dots")]
+        [InlineData("arn:aws:ssm:us-east-1:123456789012:parameter/MyParameter")]
+        [InlineData("arn:aws:ssm:ca-central-1:123456789012:parameter/shared/db-string")]
+        [InlineData("arn:aws-us-gov:ssm:us-gov-west-1:123456789012:parameter/shared/value")]
         public async Task ValidKey_ReturnsDecryptedParameterValue(string key)
         {
             var value = Guid.NewGuid().ToString("N");
@@ -291,9 +307,9 @@ public class SsmSecretManagerServiceTests
         [Theory]
         [InlineData("")]
         [InlineData(" ")]
-        [InlineData("flat-name")]
         [InlineData("bad key")]
         [InlineData("/bad$key")]
+        [InlineData("arn:aws:ssm:us-east-1:123456789012:parameter/bad key")]
         public async Task InvalidKey_ThrowsBeforeCallingSsm(string badKey)
         {
             var validKey = NewPath();
@@ -460,6 +476,8 @@ public class SsmSecretManagerServiceTests
         [InlineData("/a")]
         [InlineData("/common/redis")]
         [InlineData("/Dev/DBServer/MySQL/db-string13")]
+        [InlineData("MyParameter")]
+        [InlineData("arn:aws:ssm:us-east-1:123456789012:parameter/shared/value")]
         public async Task ValidKeys_ReturnDecryptedParameterValues(string key)
         {
             var value = Guid.NewGuid().ToString("N");

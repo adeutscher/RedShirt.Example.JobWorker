@@ -45,4 +45,28 @@ public class ServiceCollectionExtensions
             Assert.NotNull(provider);
         });
     }
+
+    [Fact]
+    public void Test_Configure_WithServiceUrl_SignsForConfiguredRegion()
+    {
+        var environment = new Dictionary<string, string>
+        {
+            ["AWS_SERVICE_URL"] = "http://localhost:4566",
+            ["AWS_REGION"] = "ca-central-1",
+            ["AWS_ACCESS_KEY_ID"] = "foo",
+            ["AWS_SECRET_ACCESS_KEY"] = "bar",
+            ["AWS_SESSION_TOKEN"] = "foobar"
+        };
+
+        TestUtilities.WrapEnvironment(environment, () =>
+        {
+            var client = new ServiceCollection()
+                .AddAwsServiceWithLocalSupport<IAmazonSimpleSystemsManagement>()
+                .BuildServiceProvider()
+                .GetRequiredService<IAmazonSimpleSystemsManagement>();
+
+            Assert.Equal("http://localhost:4566", client.Config.ServiceURL.TrimEnd('/'));
+            Assert.Equal("ca-central-1", client.Config.AuthenticationRegion);
+        });
+    }
 }
