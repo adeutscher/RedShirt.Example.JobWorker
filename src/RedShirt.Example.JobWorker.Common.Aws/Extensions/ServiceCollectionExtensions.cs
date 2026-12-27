@@ -16,6 +16,11 @@ public static class ServiceCollectionExtensions
             .AddSingleton<IAwsExceptionArbiterService, AwsExceptionArbiterService>();
     }
 
+    /// <summary>
+    ///     Registers an AWS service client. When <c>AWS_SERVICE_URL</c> is set, the client uses that endpoint (for example a
+    ///     local emulator) and signs its requests for the region in <c>AWS_REGION</c>. Without the signing region, the SDK
+    ///     cannot work out the region from a custom endpoint and falls back to us-east-1.
+    /// </summary>
     public static IServiceCollection AddAwsServiceWithLocalSupport<TService>(this IServiceCollection services)
         where TService : IAmazonService
     {
@@ -37,7 +42,8 @@ public static class ServiceCollectionExtensions
         {
             DefaultClientConfig =
             {
-                ServiceURL = url
+                ServiceURL = url,
+                AuthenticationRegion = Environment.GetEnvironmentVariable("AWS_REGION")
             }
         });
     }
