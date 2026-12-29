@@ -167,6 +167,14 @@ Many job source implementations rely on a secret manager implementation in order
 
 For more information, refer to [`docs/secret-managers.md`](docs/secret-managers.md).
 
+## Shared Components and NuGet Packages
+
+This template does not publish NuGet packages. All of its projects are consumed as project references within the
+solution. If you adapt this template several times over, then you might want to consider carving shared components
+off into your own NuGet packages.
+
+For a discussion of the trade-offs and likely candidates, refer to [`docs/nuget-packaging.md`](docs/nuget-packaging.md).
+
 # Testing
 
 Unit tests are written using XUnit/Moq.
