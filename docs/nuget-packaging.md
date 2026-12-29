@@ -2,7 +2,7 @@
 
 This page describes notes on how projects within this template could be split into separate NuGet packages for
 standardization. This template does not publish NuGet packages and has no plans to. Making a downstream fork of this
-repository that relies instead on in-house NuGet packages carved off of the template is an exercise for the adaptor.
+repository that instead relies on in-house NuGet packages carved off of the template is an exercise for the adaptor.
 
 ## Carving Job Worker Projects
 
