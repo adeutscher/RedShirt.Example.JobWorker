@@ -35,6 +35,11 @@ internal class ActiveMqSubscribeJobSource(
     private CancellationToken _cancellationToken;
 
     /// <summary>
+    ///     Guards one-time registration of <see cref="OnExecutionStop" /> with <see cref="IExecutionEndArbiter" />.
+    /// </summary>
+    private bool _stopCallbackRegistered;
+
+    /// <summary>
     ///     Whether <see cref="SubscribeWithRetryLoopAsync" /> is currently running.
     /// </summary>
     private bool _subscribeLoopRunning;
@@ -240,12 +245,20 @@ internal class ActiveMqSubscribeJobSource(
         connection.ConnectionResumedListener += OnConnectionResumed;
     }
 
-    private async Task WaitThenStopSubscriberAsync(CancellationToken cancellationToken = default)
+    private void OnExecutionStop(Exception? exception)
     {
-        _cancellationToken = cancellationToken;
+        _ = exception;
 
-        await executionEndArbiter.WaitForFinishedAsync(cancellationToken);
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
 
+        _ = Task.Run(() => StopSubscriberAsync(_cancellationToken), _cancellationToken);
+    }
+
+    private async Task StopSubscriberAsync(CancellationToken cancellationToken = default)
+    {
         try
         {
             await GetConsumerAndDoActionWithRetryAsync(
@@ -314,8 +327,14 @@ internal class ActiveMqSubscribeJobSource(
 
     public async Task StartSubscriberAsync(CancellationToken cancellationToken = default)
     {
-        // Kick off the task that shall watch for unsubscribes when the application stops
-        _ = Task.Run(() => WaitThenStopSubscriberAsync(cancellationToken), cancellationToken);
+        _cancellationToken = cancellationToken;
+
+        // Registered here rather than in the constructor (unlike NATS): the stop callback needs the start token
+        //  and a live consumer, and registering earlier could open a broker connection during shutdown.
+        if (!Interlocked.CompareExchange(ref _stopCallbackRegistered, true, false))
+        {
+            executionEndArbiter.AddOnStopCallback(OnExecutionStop);
+        }
 
         await SubscribeWithRetryLoopAsync("subscribing", cancellationToken);
     }
