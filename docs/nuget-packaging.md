@@ -16,7 +16,7 @@ This Job Worker template already:
 * Lays groundwork so that ideally a developer never has to touch certain projects after running the initialization
   script
 
-If you are using these templates multiple times over as part of a larger effort it makes sense to consider centralizing
+If you are using these templates multiple times over as part of a larger effort it makes sense to consider standardizing
 that logic across instances.
 
 This template's main reasons for not using separate NuGet packages are convenience, transparency, and development
