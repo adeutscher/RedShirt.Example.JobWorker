@@ -373,6 +373,9 @@ internal class RabbitMqSubscribeJobSource(
     public async Task StartSubscriberAsync(CancellationToken cancellationToken = default)
     {
         _cancellationToken = cancellationToken;
+
+        // Registered here rather than in the constructor (unlike NATS): the stop callback needs the start token,
+        //  which is only known once subscribing begins.
         if (!Interlocked.CompareExchange(ref _stopCallbackRegistered, true, false))
         {
             executionEndArbiter.AddOnStopCallback(OnExecutionStop);
