@@ -46,7 +46,7 @@ internal class RabbitMqSubscribeJobSource(
     /// <summary>
     ///     Guards one-time registration of <see cref="OnExecutionStop" /> with <see cref="IExecutionEndArbiter" />.
     /// </summary>
-    private int _stopCallbackRegistered;
+    private bool _stopCallbackRegistered;
 
     /// <summary>
     ///     Whether <see cref="SubscribeWithRetryLoopAsync" /> is currently running.
@@ -373,7 +373,7 @@ internal class RabbitMqSubscribeJobSource(
     public async Task StartSubscriberAsync(CancellationToken cancellationToken = default)
     {
         _cancellationToken = cancellationToken;
-        if (Interlocked.Exchange(ref _stopCallbackRegistered, 1) == 0)
+        if (!Interlocked.CompareExchange(ref _stopCallbackRegistered, true, false))
         {
             executionEndArbiter.AddOnStopCallback(OnExecutionStop);
         }
