@@ -19,9 +19,9 @@ This Job Worker template already:
 If you are using these templates multiple times over as part of a larger effort it makes sense to consider standardizing
 that logic across instances.
 
-This template's main reasons for not using separate NuGet packages are convenience, transparency, and development
-convenience with one repo. That thinking doesn't necessarily hold up in an applied project that might not need to be
-transparent with the public and might involve keeping multiple repos up to standard.
+This template's main reasons for not using separate NuGet packages are transparency, and development convenience with
+one repo. That thinking doesn't necessarily hold up in an applied project that might not need to be as transparent with
+the public and might involve keeping multiple repos up to a standard.
 
 ### Pros and Cons
 
