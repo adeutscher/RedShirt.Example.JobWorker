@@ -45,10 +45,8 @@ public class RabbitMqSubscribeJobSourceTests
         if (executionEndArbiter is null)
         {
             executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
-            // Background unsubscribe waiter; leave unfinished unless a test signals stop.
             executionEndArbiter
-                .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-                .Returns(new TaskCompletionSource().Task);
+                .Setup(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()));
         }
 
         var subscribeExceptionArbiter = new Mock<IRabbitMqDetailedExceptionArbiter>(MockBehavior.Strict);
@@ -118,10 +116,10 @@ public class RabbitMqSubscribeJobSourceTests
             .ReturnsAsync(consumerTag);
     }
 
-    private static Task InvokeWaitThenStopSubscriberAsync(RabbitMqSubscribeJobSource jobSource,
+    private static Task InvokeStopSubscriberAsync(RabbitMqSubscribeJobSource jobSource,
         CancellationToken cancellationToken)
     {
-        var method = typeof(RabbitMqSubscribeJobSource).GetMethod("WaitThenStopSubscriberAsync",
+        var method = typeof(RabbitMqSubscribeJobSource).GetMethod("StopSubscriberAsync",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         return (Task) method.Invoke(jobSource, [cancellationToken])!;
@@ -366,31 +364,24 @@ public class RabbitMqSubscribeJobSourceTests
     }
 
     [Fact]
-    public async Task StartSubscriberAsync_ConsumesQueueAndWaitsForFinished()
+    public async Task StartSubscriberAsync_ConsumesQueueAndRegistersOnStopCallback()
     {
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         SetupConsume(channel);
 
         var wrapper = CreatePassthroughWrapper(channel.Object);
-        var waitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
-        var waitForFinishedExecuted = false;
+        Action<Exception?>? registeredCallback = null;
         executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(() =>
-            {
-                waitStarted.TrySetResult();
-                waitForFinishedExecuted = true;
-                return Task.CompletedTask;
-            });
+            .Setup(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()))
+            .Callback<Action<Exception?>>(cb => registeredCallback = cb);
 
         var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
 
         await jobSource.StartSubscriberAsync(TestContext.Current.CancellationToken);
 
-        await waitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
-        Assert.True(waitForFinishedExecuted);
-        executionEndArbiter.Verify(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()), Times.Once);
+        Assert.NotNull(registeredCallback);
+        executionEndArbiter.Verify(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()), Times.Once);
         channel.Verify(c => c.BasicQosAsync(0, 5, false, TestContext.Current.CancellationToken),
             Times.Once);
         channel.Verify(c => c.BasicConsumeAsync(
@@ -419,8 +410,7 @@ public class RabbitMqSubscribeJobSourceTests
         var wrapper = CreatePassthroughWrapper(channel.Object);
         var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
         executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .Setup(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()));
 
         var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter, backlogSize: fetchCount);
 
@@ -474,8 +464,7 @@ public class RabbitMqSubscribeJobSourceTests
 
         var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
         executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(new TaskCompletionSource().Task);
+            .Setup(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()));
         executionEndArbiter.Setup(a => a.Stop(It.IsAny<Exception?>()));
 
         var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
@@ -591,8 +580,7 @@ public class RabbitMqSubscribeJobSourceTests
 
         var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
         executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(new TaskCompletionSource().Task);
+            .Setup(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()));
         executionEndArbiter.Setup(a => a.Stop(It.IsAny<Exception?>()));
 
         var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
@@ -614,28 +602,26 @@ public class RabbitMqSubscribeJobSourceTests
     {
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         SetupConsume(channel, "consumer-1");
-        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         channel
             .Setup(c => c.BasicCancelAsync("consumer-1", false, It.IsAny<CancellationToken>()))
-            .Returns(() =>
-            {
-                cancelled.TrySetResult();
-                return Task.CompletedTask;
-            });
+            .Returns(Task.CompletedTask);
 
-        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
+        Action<Exception?>? registeredCallback = null;
         executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(finished.Task);
+            .Setup(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()))
+            .Callback<Action<Exception?>>(cb => registeredCallback = cb);
 
+        var recordingRunner = new RecordingThreadPoolBackgroundTaskRunner();
         var wrapper = CreatePassthroughWrapper(channel.Object);
-        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
+        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter,
+            backgroundTaskRunner: recordingRunner);
 
         await jobSource.StartSubscriberAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(registeredCallback);
 
-        finished.SetResult();
-        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        registeredCallback!(null);
+        await recordingRunner.DrainAllAsync(TestContext.Current.CancellationToken);
 
         channel.Verify(c => c.BasicCancelAsync("consumer-1", false, It.IsAny<CancellationToken>()),
             Times.Once);
@@ -689,7 +675,7 @@ public class RabbitMqSubscribeJobSourceTests
     }
 
     [Fact]
-    public async Task WaitThenStopSubscriberAsync_WhenAlreadyClosedException_IsSwallowed()
+    public async Task StopSubscriberAsync_WhenAlreadyClosedException_IsSwallowed()
     {
         var wrapper = new Mock<IRabbitMqChannelRetryWrapper>(MockBehavior.Strict);
         wrapper
@@ -706,54 +692,48 @@ public class RabbitMqSubscribeJobSourceTests
                 CouldBeExternallySolvable = false
             });
 
-        var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
-        executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
-        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
+        var jobSource = CreateJobSource(wrapper);
         SetSubscriberTag(jobSource, "consumer-1");
 
-        await InvokeWaitThenStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
+        await InvokeStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
     }
 
     [Fact]
-    public async Task WaitThenStopSubscriberAsync_WhenCanceledBeforeStop_ThrowsAndDoesNotCancelConsumer()
+    public async Task OnExecutionStop_WhenTokenAlreadyCanceled_DoesNotCancelConsumer()
     {
-        var wrapper = new Mock<IRabbitMqChannelRetryWrapper>(MockBehavior.Strict);
-        var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
-        executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns((CancellationToken token) => Task.FromCanceled(token));
+        var channel = new Mock<IChannel>(MockBehavior.Strict);
+        SetupConsume(channel, "consumer-1");
 
-        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
-        SetSubscriberTag(jobSource, "consumer-1");
+        var wrapper = CreatePassthroughWrapper(channel.Object);
+        var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
+        Action<Exception?>? registeredCallback = null;
+        executionEndArbiter
+            .Setup(a => a.AddOnStopCallback(It.IsAny<Action<Exception?>>()))
+            .Callback<Action<Exception?>>(cb => registeredCallback = cb);
+
+        var recordingRunner = new RecordingThreadPoolBackgroundTaskRunner();
+        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter,
+            backgroundTaskRunner: recordingRunner);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await jobSource.StartSubscriberAsync(cts.Token);
+        Assert.NotNull(registeredCallback);
+
         await cts.CancelAsync();
+        registeredCallback!(null);
+        await recordingRunner.DrainAllAsync(TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            InvokeWaitThenStopSubscriberAsync(jobSource, cts.Token));
-
-        wrapper.Verify(w => w.GetChannelAndDoActionWithRetryAsync(
-            It.IsAny<Func<IChannel, CancellationToken, Task>>(),
-            It.IsAny<bool>(),
-            It.IsAny<Action<IConnection>?>(),
-            It.IsAny<CancellationToken>()), Times.Never);
+        channel.Verify(c => c.BasicCancelAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
-    public async Task WaitThenStopSubscriberAsync_WhenNoSubscriberTag_DoesNotCancelConsumer()
+    public async Task StopSubscriberAsync_WhenNoSubscriberTag_DoesNotCancelConsumer()
     {
         var wrapper = new Mock<IRabbitMqChannelRetryWrapper>(MockBehavior.Strict);
-        var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
-        executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        var jobSource = CreateJobSource(wrapper);
 
-        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
-
-        await InvokeWaitThenStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
+        await InvokeStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
 
         wrapper.Verify(w => w.GetChannelAndDoActionWithRetryAsync(
             It.IsAny<Func<IChannel, CancellationToken, Task>>(),
@@ -763,7 +743,7 @@ public class RabbitMqSubscribeJobSourceTests
     }
 
     [Fact]
-    public async Task WaitThenStopSubscriberAsync_WhenSubscriberTagSet_CancelsConsumer()
+    public async Task StopSubscriberAsync_WhenSubscriberTagSet_CancelsConsumer()
     {
         var channel = new Mock<IChannel>(MockBehavior.Strict);
         channel
@@ -771,22 +751,17 @@ public class RabbitMqSubscribeJobSourceTests
             .Returns(Task.CompletedTask);
 
         var wrapper = CreatePassthroughWrapper(channel.Object);
-        var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
-        executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
-        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
+        var jobSource = CreateJobSource(wrapper);
         SetSubscriberTag(jobSource, "consumer-1");
 
-        await InvokeWaitThenStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
+        await InvokeStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
 
         channel.Verify(c => c.BasicCancelAsync("consumer-1", false, TestContext.Current.CancellationToken),
             Times.Once);
     }
 
     [Fact]
-    public async Task WaitThenStopSubscriberAsync_WhenUnexpectedException_IsSwallowed()
+    public async Task StopSubscriberAsync_WhenUnexpectedException_IsSwallowed()
     {
         var wrapper = new Mock<IRabbitMqChannelRetryWrapper>(MockBehavior.Strict);
         wrapper
@@ -797,14 +772,9 @@ public class RabbitMqSubscribeJobSourceTests
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("cancel failed"));
 
-        var executionEndArbiter = new Mock<IExecutionEndArbiter>(MockBehavior.Strict);
-        executionEndArbiter
-            .Setup(a => a.WaitForFinishedAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-
-        var jobSource = CreateJobSource(wrapper, executionEndArbiter: executionEndArbiter);
+        var jobSource = CreateJobSource(wrapper);
         SetSubscriberTag(jobSource, "consumer-1");
 
-        await InvokeWaitThenStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
+        await InvokeStopSubscriberAsync(jobSource, TestContext.Current.CancellationToken);
     }
 }
