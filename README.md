@@ -1,6 +1,6 @@
 # RedShirt.Example.JobWorker
 
-A .NET template for a containerized worker that polls jobs from whatever message broker you already run.
+A .NET template for a containerized worker that can poll or subscribe to jobs from a wide variety of message brokers.
 
 # Template
 
@@ -11,9 +11,9 @@ projects can provide a stable foundation from which to launch future projects. T
 and resource-efficient than adapting directly from past projects.
 
 This template on its own will almost certainly be more feature-rich than any one project needs. I can't imagine a world
-in which a single applied program needs to be prepared to receive messages from 11 different messaging technologies.
-Because of this, this template is designed to make it convenient to prune away unused components. It is much easier to
-delete an unneeded component than it is to generate a new component.
+in which a single applied program needs to be prepared to receive messages from up to 11 different messaging
+technologies. Because of this, this template is designed to make it convenient to prune away unused components. It is
+much easier to prune an unneeded component than it is to generate a new component.
 
 ## Features
 
