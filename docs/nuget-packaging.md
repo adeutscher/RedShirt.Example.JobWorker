@@ -1,16 +1,27 @@
 # NuGet Packaging
 
+This page describes notes on how projects within this template could be split into separate NuGet packages for
+standardization. This template does not publish NuGet packages and has no plans to. Making a downstream fork of this
+repository that instead relies on in-house NuGet packages carved off of the template is an exercise for the adaptor.
+
 ## Carving Job Worker Projects
 
-The main point of a NuGet package is to standardize and distribute a library. This Job Worker template already
-partitions code off into subprojects and shares some projects 1-to-1 with its API example sibling
-at [RedShirt.Example.Api](https://github.com/adeutscher/RedShirt.Example.Api) (different namespaces aside). If you are
-using these templates multiple times over as part of a larger effort it makes sense to consider centralizing that logic
-across instances.
+The main point of a NuGet package is to standardize and distribute logic as a library.
 
-This template's main reasoning for not using separate NuGet packages is convenience, transparency, and development
-convenience with one repo. That thinking doesn't necessarily hold up in an applied project that might not need to be
-transparent with the public and might involve keeping multiple repos up to standard.
+This Job Worker template already:
+
+* Partitions code off into subprojects
+* Shares some projects 1-to-1 with its API example sibling
+  at [RedShirt.Example.Api](https://github.com/adeutscher/RedShirt.Example.Api) (different namespaces aside)
+* Lays groundwork so that ideally a developer never has to touch certain projects after running the initialization
+  script
+
+If you are using these templates multiple times over as part of a larger effort it makes sense to consider standardizing
+that logic across instances.
+
+This template's main reasons for not using separate NuGet packages are transparency, and development convenience with
+one repo. That thinking doesn't necessarily hold up in an applied project that might not need to be as transparent with
+the public and might involve keeping multiple repos up to a standard.
 
 ### Pros and Cons
 

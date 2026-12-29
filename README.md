@@ -1,6 +1,6 @@
 # RedShirt.Example.JobWorker
 
-A .NET template for a containerized worker that polls jobs from whatever message broker you already run.
+A .NET template for a containerized worker that can poll or subscribe to jobs from a wide variety of message brokers.
 
 # Template
 
@@ -11,9 +11,9 @@ projects can provide a stable foundation from which to launch future projects. T
 and resource-efficient than adapting directly from past projects.
 
 This template on its own will almost certainly be more feature-rich than any one project needs. I can't imagine a world
-in which a single applied program needs to be prepared to receive messages from 11 different messaging technologies.
-Because of this, this template is designed to make it convenient to prune away unused components. It is much easier to
-delete an unneeded component than it is to generate a new component.
+in which a single applied program needs to be prepared to receive messages from up to 11 different messaging
+technologies. Because of this, this template is designed to make it convenient to prune away unused components. It is
+much easier to prune an unneeded component than it is to generate a new component.
 
 ## Features
 
@@ -166,6 +166,14 @@ in dependency injection by default.
 Many job source implementations rely on a secret manager implementation in order to securely hold credentials.
 
 For more information, refer to [`docs/secret-managers.md`](docs/secret-managers.md).
+
+## Shared Components and NuGet Packages
+
+This template does not publish NuGet packages. All of its projects are consumed as project references within the
+solution. If you adapt this template several times over, then you might want to consider carving shared components
+off into your own NuGet packages.
+
+For a discussion of the trade-offs and likely candidates, refer to [`docs/nuget-packaging.md`](docs/nuget-packaging.md).
 
 # Testing
 
