@@ -328,6 +328,9 @@ internal class ActiveMqSubscribeJobSource(
     public async Task StartSubscriberAsync(CancellationToken cancellationToken = default)
     {
         _cancellationToken = cancellationToken;
+
+        // Registered here rather than in the constructor (unlike NATS): the stop callback needs the start token
+        //  and a live consumer, and registering earlier could open a broker connection during shutdown.
         if (!Interlocked.CompareExchange(ref _stopCallbackRegistered, true, false))
         {
             executionEndArbiter.AddOnStopCallback(OnExecutionStop);
